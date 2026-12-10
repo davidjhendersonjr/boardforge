@@ -1,8 +1,325 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BoardForge</title><meta name="theme-color" content="#10151b"><link rel="icon" href="logo.svg" type="image/svg+xml"><style>
-*{box-sizing:border-box}body{margin:0;background:#10151b;color:#edf0f3;font:16px system-ui,sans-serif}main{max-width:1000px;margin:auto;padding:24px 16px 60px}header{display:flex;justify-content:space-between;align-items:center;gap:12px;border-bottom:1px solid #35404a;padding-bottom:18px}h1{margin:0;font-size:28px;letter-spacing:2px;color:#e7c491}h2{font-size:24px}h3{font-size:16px}p,small{color:#aeb9c4;line-height:1.5}button,input,select{font:inherit;color:inherit;border:1px solid #46525f;border-radius:8px;background:#202a34;padding:12px;min-height:44px}button{cursor:pointer}button.primary{background:#dbb47d;color:#19140e;font-weight:700;border:0}button:disabled{opacity:.5;cursor:default}input,select{max-width:100%;width:100%}input[type=checkbox]{width:20px;min-height:20px;accent-color:#dbb47d}label{display:block;margin:12px 0}nav,.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}nav button.active{color:#e7c491;border-color:#e7c491}section,.tile{border:1px solid #35404a;border-radius:15px;background:#19212a;padding:18px;margin:14px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}.tile{margin:0;text-align:left;min-height:130px;background:linear-gradient(140deg,#293542,#172029)}.tile strong{display:block;font-size:21px;margin:8px 0}.eyebrow{font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#deb986}.bar{height:9px;background:#344451;border-radius:8px;overflow:hidden;margin:8px 0 18px}.bar span{display:block;height:100%;background:#d3ac75}iframe{width:100%;border:0;min-height:1050px;border-radius:14px}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:10px;border-bottom:1px solid #35404a} .scroll{overflow-x:auto} [hidden]{display:none!important}.status{color:#e7c491;white-space:pre-wrap} .metric{font-size:32px;color:#e7c491;font-weight:700}a{color:#e7c491}.brand{display:flex;align-items:center;gap:12px}.brand img{flex:none}.brand h1{font-size:clamp(19px,4vw,32px);letter-spacing:.08em}.brand .eyebrow{font-size:10px;letter-spacing:1.2px}@media(max-width:480px){header{align-items:flex-start;flex-wrap:wrap}.brand img{width:44px;height:44px}.grid{grid-template-columns:repeat(auto-fit,minmax(145px,1fr))}} </style><main><header><div class="brand"><img src="logo.svg" alt="" width="54" height="54"><div><h1>BOARDFORGE</h1><div class="eyebrow">Randomize &amp; Analyze!</div></div></div><button id="account">Groups & account</button></header><p id="scope">Local mode · data stays in this browser</p><section id="accounts" hidden><h2>Private groups</h2><p>Shared storage requires a configured Supabase project. Local play is always available.</p><div id="cloudcontrols" hidden><label>Email<input id="email" type="email"></label><button id="login">Send sign-in link</button><button id="logout">Sign out</button><label>Group<select id="group"><option value="">Personal / local</option></select></label><label>New group name<input id="groupname"></label><button id="create">Create group</button><label>Invitation code<input id="invite"></label><button id="join">Join group</button><button id="sharecode">Show invitation code</button><p id="cloudstatus"></p></div><p id="notconfigured">Cloud connection not configured yet.</p></section><div id="library"><h2>Game library</h2><p>Choose a game to randomize a setup, record a result or explore statistics.</p><div class="grid" id="tiles"></div></div><div id="workspace" hidden><button id="back">← Game library</button><h2 id="gametitle"></h2><nav id="tabs"><button data-tab="setup">Randomizer</button><button data-tab="stats">Statistics</button><button data-tab="history">History</button></nav><div id="setup"><div id="terror"></div><section id="generic" hidden><p>This game's custom randomizer is not implemented yet. Record a completed game manually below.</p></section><section><h3>Record result</h3><p id="summary">Generate a setup first or record a manual result.</p><label id="maplabel">Map<input id="map" list="maps"><datalist id="maps"><option>Mansion</option><option>Cabin</option><option>Laboratory</option><option>Castle</option><option>Tomb</option></datalist></label><label id="killerlabel">Killer<input id="killer" list="killers"><datalist id="killers"><option>Butcher</option><option>Murderer</option><option>Spectre</option><option>Huntress</option><option>Werewolf</option><option>Unidentified</option><option>Strangler</option><option>Statues</option><option>Immortal Queen</option></datalist></label><label>Winner<select id="winner"></select></label><label>Duration (minutes, optional)<input id="duration" type="number" min="1" max="10000"></label><label><input type="checkbox" id="consent"> Include de-identified outcome in global statistics (shared group only)</label><button class="primary" id="save">Save completed game</button><p class="status" id="status" role="status"></p></section></div><div id="stats" hidden></div><div id="history" hidden></div></div></main><script src="config.js"></script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script>
-const $=id=>document.getElementById(id), games=[['Terrorscape','Hidden movement','Killer','Survivors']];let game=0,tab='setup',encounter=null,frame=null,cloud=null,user=null,group='',groups=[],records=[];const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));const key='boardforge-local-v1';function local(){try{return JSON.parse(localStorage.getItem(key)||'[]')}catch{return []}}function status(s){$('status').textContent=s}function check(r){if(r.error)throw Error(r.error.message);return r.data}function cloudmsg(s){$('cloudstatus').textContent=s}function scope(){$('scope').textContent=group?'Private group · '+(groups.find(g=>g.id===group)?.name||''):'Local mode · data stays in this browser'}
-games.forEach((g,i)=>{let b=document.createElement('button');b.className='tile';b.innerHTML=`<span class="eyebrow">${esc(g[1])}</span><strong>${esc(g[0])}</strong><small>Randomizer · Stats · History</small>`;b.onclick=()=>openGame(i);$('tiles').append(b)});function openGame(i){game=i;encounter=null;$('library').hidden=true;$('workspace').hidden=false;$('gametitle').textContent=games[i][0];$('maplabel').hidden=$('killerlabel').hidden=i!==0;$('generic').hidden=i===0;$('terror').hidden=i!==0;if(i===0&&!frame){frame=document.createElement('iframe');frame.src='terrorscape.html';frame.title='Terrorscape randomizer';$('terror').append(frame)}$('map').value=$('killer').value=$('duration').value='';$('summary').textContent='Generate a setup first or record a manual result.';let w=games[i].slice(2);$('winner').replaceChildren(...(w.length?w:['Player 1','Player 2','Player 3','Player 4','Player 5','Player 6']).map(v=>new Option(v,v)));status('');show('setup')}window.addEventListener('message',e=>{if(!frame||e.source!==frame.contentWindow||e.origin!==location.origin)return;if(e.data?.type==='boardforge-setup'&&game===0){encounter=e.data.result;$('map').value=encounter.map.name;$('killer').value=encounter.killer.name;$('summary').textContent=`${encounter.map.name} · ${encounter.killer.name} · ${encounter.players.join(', ')}`}if(e.data?.type==='boardforge-height')frame.style.height=Math.min(5000,Math.max(600,Number(e.data.height)||1050))+'px'});$('back').onclick=()=>{$('workspace').hidden=true;$('library').hidden=false};$('tabs').onclick=e=>{if(e.target.dataset.tab)show(e.target.dataset.tab)};async function show(t){tab=t;for(let s of ['setup','stats','history'])$(s).hidden=s!==t;document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('active',b.dataset.tab===t));if(t!=='setup')await refresh()}
-$('save').onclick=async()=>{let map=$('map').value.trim(),killer=$('killer').value.trim(),winner=$('winner').value,duration=$('duration').value; if(game===0&&(!map||!killer))return status('Enter a map and killer.');if(duration&&(!Number.isInteger(+duration)||+duration<1||+duration>10000))return status('Enter valid minutes.');let payload={game:games[game][0],map:game===0?map:null,killer:game===0?killer:null,winner,duration:duration?+duration:null,setup:game===0&&encounter?.map.name===map&&encounter?.killer.name===killer?encounter:null,contribute:!!group&&$('consent').checked};$('save').disabled=true;try{if(group){check(await cloud.from('matches').insert({...payload,group_id:group,created_by:user.id}))}else{let a=local();a.unshift({...payload,id:crypto.randomUUID(),created_at:new Date().toISOString()});localStorage.setItem(key,JSON.stringify(a))}status('Completed game saved.');$('consent').checked=false;await show('stats')}catch(e){status(e.message)}finally{$('save').disabled=false}};
-async function refresh(){let g=games[game][0];try{records=group?check(await cloud.from('matches').select('*').eq('group_id',group).eq('game',g).order('created_at',{ascending:false}).limit(1000)):local().filter(r=>r.game===g);let n=records.length, wins=records.filter(r=>r.winner==='Killer').length, duration=records.filter(r=>r.duration);let rate=(a,w)=>a.length?Math.round(a.filter(r=>r.winner===w).length/a.length*100):0;function bars(field,w){let values=[...new Set(records.map(r=>r[field]).filter(Boolean))];return values.map(v=>{let a=records.filter(r=>r[field]===v),p=rate(a,w);return `<div>${esc(v)} · ${p}% (${a.filter(r=>r.winner===w).length}/${a.length})</div><div class="bar"><span style="width:${p}%"></span></div>`}).join('')||'<p>No results yet.</p>'}let stats=`<section><div class="grid"><div>Games recorded<div class="metric">${n}</div></div><div>Average duration<div class="metric">${duration.length?Math.round(duration.reduce((s,r)=>s+r.duration,0)/duration.length)+'m':'—'}</div></div>${game===0?`<div>Killer win rate<div class="metric">${n?rate(records,'Killer')+'%':'—'}</div></div>`:''}</div></section>`;if(game===0)stats+=`<section><h3>Killer win rate by map</h3>${bars('map','Killer')}<h3>Killer win rate by character</h3>${bars('killer','Killer')}<h3>Killer / map combinations</h3>${[...new Set(records.map(r=>r.killer+' · '+r.map))].map(v=>{let a=records.filter(r=>r.killer+' · '+r.map===v);return `<p>${esc(v)} — ${rate(a,'Killer')}% (${a.filter(r=>r.winner==='Killer').length}/${a.length})</p>`}).join('')||'<p>No results yet.</p>'}</section>`;else stats+=`<section><h3>Wins by side or player</h3>${[...new Set(records.map(r=>r.winner))].map(v=>`<p>${esc(v)} — ${rate(records,v)}% (${records.filter(r=>r.winner===v).length}/${n})</p>`).join('')||'<p>No results yet.</p>'}</section>`;$('stats').innerHTML=stats+'<section id="globalstats"><h3>Community statistics</h3><p>Connect cloud storage to view eligible aggregate results.</p></section>';$('history').innerHTML=`<section><div class="scroll"><table><thead><tr><th>Date</th><th>Setup</th><th>Winner</th><th>Minutes</th></tr></thead><tbody>${records.map(r=>`<tr><td>${esc(new Date(r.created_at).toLocaleDateString())}</td><td>${esc([r.map,r.killer].filter(Boolean).join(' · ')||r.game)}</td><td>${esc(r.winner)}</td><td>${esc(r.duration||'—')}</td></tr>`).join('')}</tbody></table></div>${n?'':'<p>No completed games recorded.</p>'}</section>`;if(cloud){let rows=check(await cloud.rpc('community_stats',{game_name:g}));$('globalstats').innerHTML='<h3>Community statistics</h3><p>Only opted-in aggregate results with at least 10 matches from 3 groups.</p>'+ (rows.map(r=>`<p>${esc(r.dimension)} · ${esc(r.label)}: ${r.wins}/${r.total} killer wins (${Math.round(r.wins/r.total*100)}%)</p>`).join('')||'<p>Insufficient contributions.</p>')}}catch(e){$(tab).textContent=e.message}}
-$('account').onclick=()=>$('accounts').hidden=!$('accounts').hidden;async function loadGroups(){groups=user?check(await cloud.from('gaming_groups').select('id,name')):[];if(!groups.some(g=>g.id===group))group='';$('group').replaceChildren(new Option('Personal / local',''),...groups.map(g=>new Option(g.name,g.id)));$('group').value=group;scope()}async function action(fn){try{await fn()}catch(e){cloudmsg(e.message)}}if(window.BOARDFORGE_CONFIG?.url&&window.BOARDFORGE_CONFIG?.key&&window.supabase){cloud=supabase.createClient(BOARDFORGE_CONFIG.url,BOARDFORGE_CONFIG.key);$('cloudcontrols').hidden=false;$('notconfigured').hidden=true;cloud.auth.onAuthStateChange((event,session)=>{user=session?.user||null;cloudmsg(user?'Signed in as '+user.email:'Signed out');setTimeout(()=>action(loadGroups),0)});$('login').onclick=()=>action(async()=>{check(await cloud.auth.signInWithOtp({email:$('email').value,options:{emailRedirectTo:location.href.split('#')[0].split('?')[0]}}));cloudmsg('Check your email for the sign-in link.')});$('logout').onclick=()=>action(async()=>{check(await cloud.auth.signOut());group='';await loadGroups()});$('create').onclick=()=>action(async()=>{group=check(await cloud.rpc('create_group',{group_name:$('groupname').value}));await loadGroups()});$('join').onclick=()=>action(async()=>{group=check(await cloud.rpc('join_group',{code:$('invite').value.trim()}));await loadGroups()});$('sharecode').onclick=()=>action(async()=>{cloudmsg('Invitation code: '+check(await cloud.rpc('group_invite',{gid:group}))) });$('group').onchange=()=>{group=$('group').value;scope();if(tab!=='setup')refresh()}} 
-</script></html>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BoardForge</title>
+<meta name="theme-color" content="#10151b">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#10151b;color:#edf0f3;font:16px system-ui,sans-serif}
+main{max-width:1000px;margin:auto;padding:24px 16px 60px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;border-bottom:1px solid #35404a;padding-bottom:18px}
+h1{margin:0;color:#e7c491}
+h2{font-size:22px;margin:0 0 10px}
+h3{font-size:16px}
+p,small{color:#aeb9c4;line-height:1.5}
+button,input,select{font:inherit;color:inherit;border:1px solid #46525f;border-radius:8px;background:#202a34;padding:12px;min-height:44px}
+button{cursor:pointer}
+button.primary{background:#dbb47d;color:#19140e;font-weight:700;border:0}
+button:disabled{opacity:.5;cursor:default}
+input,select{width:100%;max-width:100%}
+input[type=checkbox]{width:20px;min-height:20px;accent-color:#dbb47d}
+label{display:block;margin:12px 0}
+nav,.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row input{flex:1;min-width:180px;width:auto}
+nav button.active{color:#e7c491;border-color:#e7c491}
+section,.tile{border:1px solid #35404a;border-radius:15px;background:#19212a;padding:18px;margin:14px 0}
+details{margin-top:12px}
+summary{cursor:pointer;color:#e7c491;padding:6px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
+.tile{margin:0;text-align:left;min-height:130px;background:linear-gradient(140deg,#293542,#172029)}
+.tile strong{display:block;font-size:21px;margin:8px 0}
+.eyebrow{font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#deb986}
+.bar{height:9px;background:#344451;border-radius:8px;overflow:hidden;margin:8px 0 18px}
+.bar span{display:block;height:100%;background:#d3ac75}
+iframe{width:100%;border:0;min-height:1050px;border-radius:14px}
+table{width:100%;border-collapse:collapse}
+td,th{text-align:left;padding:10px;border-bottom:1px solid #35404a}
+.scroll{overflow-x:auto}
+[hidden]{display:none!important}
+.status{color:#e7c491;white-space:pre-wrap;word-break:break-all}
+.metric{font-size:32px;color:#e7c491;font-weight:700}
+a{color:#e7c491}
+.brand{display:flex;align-items:center;gap:12px}
+.brand img{flex:none}
+.brand h1{font-size:clamp(19px,4vw,32px);letter-spacing:.08em}
+.brand .eyebrow{font-size:10px;letter-spacing:1.2px}
+#who{font-size:14px;color:#aeb9c4;text-align:right}
+@media(max-width:480px){header{align-items:flex-start;flex-wrap:wrap}.brand img{width:44px;height:44px}.grid{grid-template-columns:repeat(auto-fit,minmax(145px,1fr))}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div class="brand"><img src="logo.svg" alt="" width="54" height="54"><div><h1>BOARDFORGE</h1><div class="eyebrow">Randomize &amp; Analyze!</div></div></div>
+  <div id="who">Not signed in</div>
+</header>
+
+<section id="signedout">
+  <h2>Sign in</h2>
+  <p>Enter your email and we'll send a one-tap sign-in link. No password needed.</p>
+  <div class="row"><input id="email" type="email" placeholder="you@example.com" autocomplete="email"><button class="primary" id="login">Send sign-in link</button></div>
+  <p class="status" id="authstatus"></p>
+</section>
+
+<section id="groupsec" hidden>
+  <h2>Your group</h2>
+  <p id="nogroups" hidden>You're not in a group yet. Create one below, or open an invite link from a friend.</p>
+  <div id="haveGroups">
+    <label>Playing with<select id="group"></select></label>
+    <div class="row"><button id="share">Share invite link</button><button id="logout">Sign out</button></div>
+  </div>
+  <details id="more">
+    <summary>Create or join a group</summary>
+    <label>New group name<div class="row"><input id="groupname" maxlength="100" placeholder="Henderson Game Night"><button id="create">Create group</button></div></label>
+    <label>Invitation code<div class="row"><input id="invite" placeholder="Paste a code"><button id="join">Join group</button></div></label>
+  </details>
+  <p class="status" id="groupstatus"></p>
+</section>
+
+<div id="library">
+  <h2>Game library</h2>
+  <div class="grid"><button class="tile" id="openTerror"><span class="eyebrow">Hidden movement</span><strong>Terrorscape</strong><small>Randomizer · Stats · History</small></button></div>
+</div>
+
+<div id="workspace" hidden>
+  <button id="back">← Game library</button>
+  <h2 style="margin-top:14px">Terrorscape</h2>
+  <nav id="tabs"><button data-tab="setup">Randomizer</button><button data-tab="stats">Statistics</button><button data-tab="history">History</button></nav>
+  <div id="setup">
+    <div id="terror"></div>
+    <section>
+      <h3>Record result</h3>
+      <p id="summary">Randomize a game above, or enter the map and killer manually.</p>
+      <label>Map<input id="map" list="maps"><datalist id="maps"><option>Mansion</option><option>Cabin</option><option>Laboratory</option><option>Castle</option><option>Tomb</option></datalist></label>
+      <label>Killer<input id="killer" list="killers"><datalist id="killers"><option>Butcher</option><option>Murderer</option><option>Spectre</option><option>Huntress</option><option>Werewolf</option><option>Unidentified</option><option>Strangler</option><option>Statues</option><option>Immortal Queen</option></datalist></label>
+      <label>Winner<select id="winner"><option>Killer</option><option>Survivors</option></select></label>
+      <label>Duration (minutes, optional)<input id="duration" type="number" min="1" max="10000"></label>
+      <label><input type="checkbox" id="consent"> Also add this result, without names, to community statistics</label>
+      <button class="primary" id="save">Save completed game</button>
+      <p class="status" id="status" role="status"></p>
+    </section>
+  </div>
+  <div id="stats" hidden></div>
+  <div id="history" hidden></div>
+</div>
+</main>
+
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const check = r => { if (r.error) throw Error(r.error.message); return r.data; };
+const cloud = supabase.createClient(BOARDFORGE_CONFIG.url, BOARDFORGE_CONFIG.key);
+const INVITE_KEY = 'boardforge-pending-invite';
+const baseUrl = location.origin + location.pathname;
+
+let user = null, groups = [], group = '', tab = 'setup', encounter = null, frame = null;
+
+// An invite link looks like .../boardforge/?invite=CODE. Hold the code until the visitor is signed in.
+const params = new URLSearchParams(location.search);
+if (params.get('invite')) {
+  try { localStorage.setItem(INVITE_KEY, params.get('invite')); } catch {}
+  history.replaceState(null, '', baseUrl + location.hash);
+}
+function pendingInvite() { try { return localStorage.getItem(INVITE_KEY); } catch { return null; } }
+function clearInvite() { try { localStorage.removeItem(INVITE_KEY); } catch {} }
+
+function msg(id, text) { $(id).textContent = text; }
+async function run(id, fn) { try { await fn(); } catch (e) { msg(id, e.message); } }
+
+// ---------- Account ----------
+function renderAuth() {
+  $('signedout').hidden = !!user;
+  $('groupsec').hidden = !user;
+  $('who').textContent = user ? user.email : 'Not signed in';
+  if (!user && pendingInvite()) msg('authstatus', "You've been invited to a group. Sign in to join it.");
+}
+
+$('login').onclick = () => run('authstatus', async () => {
+  const email = $('email').value.trim();
+  if (!email) return msg('authstatus', 'Enter your email.');
+  check(await cloud.auth.signInWithOtp({ email, options: { emailRedirectTo: baseUrl } }));
+  msg('authstatus', 'Check your email and tap the sign-in link. Open it on this device.');
+});
+$('logout').onclick = () => run('groupstatus', async () => { check(await cloud.auth.signOut()); });
+
+cloud.auth.onAuthStateChange((event, session) => {
+  user = session?.user || null;
+  renderAuth();
+  // Run database calls outside the auth callback.
+  setTimeout(() => run('groupstatus', afterAuth), 0);
+});
+
+async function afterAuth() {
+  if (!user) { groups = []; group = ''; renderGroups(); refreshIfOpen(); return; }
+  let joined = null;
+  const code = pendingInvite();
+  if (code) {
+    try { joined = check(await cloud.rpc('join_group', { code })); msg('groupstatus', 'You joined the group.'); }
+    catch (e) { msg('groupstatus', 'That invite link did not work: ' + e.message); }
+    clearInvite();
+  }
+  await loadGroups(joined);
+}
+
+// ---------- Groups ----------
+async function loadGroups(select) {
+  groups = check(await cloud.from('gaming_groups').select('id,name').order('name'));
+  group = [select, group].find(id => id && groups.some(g => g.id === id)) || groups[0]?.id || '';
+  renderGroups();
+  refreshIfOpen();
+}
+
+function renderGroups() {
+  const none = !groups.length;
+  $('nogroups').hidden = !none;
+  $('haveGroups').hidden = none;
+  $('more').open = none;
+  $('group').replaceChildren(...groups.map(g => new Option(g.name, g.id)));
+  $('group').value = group;
+  updateSaveState();
+}
+
+$('group').onchange = () => { group = $('group').value; msg('groupstatus', ''); refreshIfOpen(); };
+
+$('create').onclick = () => run('groupstatus', async () => {
+  const name = $('groupname').value.trim();
+  if (!name) return msg('groupstatus', 'Enter a group name.');
+  const id = check(await cloud.rpc('create_group', { group_name: name }));
+  $('groupname').value = '';
+  await loadGroups(id);
+  msg('groupstatus', `Created "${name}". Use Share invite link to add friends.`);
+});
+
+$('join').onclick = () => run('groupstatus', async () => {
+  const code = $('invite').value.trim();
+  if (!code) return msg('groupstatus', 'Paste an invitation code.');
+  const id = check(await cloud.rpc('join_group', { code }));
+  $('invite').value = '';
+  await loadGroups(id);
+  msg('groupstatus', 'You joined the group.');
+});
+
+$('share').onclick = () => run('groupstatus', async () => {
+  const code = check(await cloud.rpc('group_invite', { gid: group }));
+  const name = groups.find(g => g.id === group)?.name || 'my group';
+  const link = `${baseUrl}?invite=${code}`;
+  if (navigator.share) {
+    try { await navigator.share({ title: 'BoardForge', text: `Join "${name}" on BoardForge`, url: link }); return; }
+    catch (e) { if (e.name === 'AbortError') return; }
+  }
+  try { await navigator.clipboard.writeText(link); msg('groupstatus', 'Invite link copied. Send it to your friends:\n' + link); }
+  catch { msg('groupstatus', 'Send this invite link to your friends:\n' + link); }
+});
+
+// ---------- Game workspace ----------
+$('openTerror').onclick = () => {
+  $('library').hidden = true; $('workspace').hidden = false;
+  if (!frame) {
+    frame = document.createElement('iframe');
+    frame.src = 'terrorscape.html'; frame.title = 'Terrorscape randomizer';
+    $('terror').append(frame);
+  }
+  show('setup');
+};
+$('back').onclick = () => { $('workspace').hidden = true; $('library').hidden = false; };
+$('tabs').onclick = e => { if (e.target.dataset.tab) show(e.target.dataset.tab); };
+
+function show(t) {
+  tab = t;
+  for (const s of ['setup', 'stats', 'history']) $(s).hidden = s !== t;
+  document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === t));
+  if (t !== 'setup') refresh();
+}
+function refreshIfOpen() { if (!$('workspace').hidden && tab !== 'setup') refresh(); }
+
+window.addEventListener('message', e => {
+  if (!frame || e.source !== frame.contentWindow || e.origin !== location.origin) return;
+  if (e.data?.type === 'boardforge-setup') {
+    encounter = e.data.result;
+    $('map').value = encounter.map.name;
+    $('killer').value = encounter.killer.name;
+    $('summary').textContent = `${encounter.map.name} · ${encounter.killer.name} · ${encounter.players.join(', ')}`;
+  }
+  if (e.data?.type === 'boardforge-height') frame.style.height = Math.min(5000, Math.max(600, Number(e.data.height) || 1050)) + 'px';
+});
+
+function updateSaveState() {
+  const ready = !!(user && group);
+  $('save').disabled = !ready;
+  if (!ready) msg('status', user ? 'Create or join a group to save games.' : 'Sign in at the top to save games.');
+  else if ($('status').textContent.startsWith('Sign in') || $('status').textContent.startsWith('Create or join')) msg('status', '');
+}
+
+$('save').onclick = () => run('status', async () => {
+  const map = $('map').value.trim(), killer = $('killer').value.trim(), duration = $('duration').value;
+  if (!map || !killer) return msg('status', 'Enter a map and killer.');
+  if (duration && (!Number.isInteger(+duration) || +duration < 1 || +duration > 10000)) return msg('status', 'Enter valid minutes.');
+  $('save').disabled = true;
+  try {
+    check(await cloud.from('matches').insert({
+      group_id: group, created_by: user.id, game: 'Terrorscape', map, killer,
+      winner: $('winner').value, duration: duration ? +duration : null,
+      setup: encounter?.map.name === map && encounter?.killer.name === killer ? encounter : null,
+      contribute: $('consent').checked
+    }));
+    msg('status', 'Game saved to ' + (groups.find(g => g.id === group)?.name || 'your group') + '.');
+    $('consent').checked = false; $('duration').value = '';
+    show('stats');
+  } finally { updateSaveState(); }
+});
+
+// ---------- Stats & history ----------
+async function refresh() {
+  const target = $(tab);
+  if (!user || !group) {
+    target.innerHTML = `<section><p>${user ? 'Create or join a group to see its statistics.' : 'Sign in and choose a group to see statistics.'}</p></section>`;
+    return;
+  }
+  try {
+    const records = check(await cloud.from('matches').select('*').eq('group_id', group).eq('game', 'Terrorscape').order('created_at', { ascending: false }).limit(1000));
+    const n = records.length;
+    const killerWins = a => a.filter(r => r.winner === 'Killer').length;
+    const pct = a => a.length ? Math.round(killerWins(a) / a.length * 100) : 0;
+    const timed = records.filter(r => r.duration);
+    const breakdown = keyFn => {
+      const keys = [...new Set(records.map(keyFn).filter(Boolean))];
+      return keys.map(k => { const a = records.filter(r => keyFn(r) === k); return { k, a, p: pct(a) }; }).sort((x, y) => y.p - x.p);
+    };
+    const bars = keyFn => breakdown(keyFn).map(({ k, a, p }) =>
+      `<div>${esc(k)} · ${p}% (${killerWins(a)}/${a.length})</div><div class="bar"><span style="width:${p}%"></span></div>`).join('') || '<p>No results yet.</p>';
+
+    $('stats').innerHTML = `
+      <section><div class="grid">
+        <div>Games recorded<div class="metric">${n}</div></div>
+        <div>Killer win rate<div class="metric">${n ? pct(records) + '%' : '—'}</div></div>
+        <div>Average length<div class="metric">${timed.length ? Math.round(timed.reduce((s, r) => s + r.duration, 0) / timed.length) + 'm' : '—'}</div></div>
+      </div></section>
+      <section>
+        <h3>Killer win rate by map</h3>${bars(r => r.map)}
+        <h3>Win rate by killer</h3>${bars(r => r.killer)}
+        <h3>Killer + map combinations</h3>${bars(r => r.killer && r.map ? r.killer + ' · ' + r.map : null)}
+      </section>
+      <section id="globalstats"><h3>Community statistics</h3><p>Loading…</p></section>`;
+
+    $('history').innerHTML = `<section><div class="scroll"><table>
+      <thead><tr><th>Date</th><th>Map · Killer</th><th>Winner</th><th>Minutes</th></tr></thead>
+      <tbody>${records.map(r => `<tr><td>${esc(new Date(r.created_at).toLocaleDateString())}</td><td>${esc([r.map, r.killer].filter(Boolean).join(' · '))}</td><td>${esc(r.winner)}</td><td>${esc(r.duration || '—')}</td></tr>`).join('')}</tbody>
+      </table></div>${n ? '' : '<p>No games saved for this group yet.</p>'}</section>`;
+
+    const rows = check(await cloud.rpc('community_stats', { game_name: 'Terrorscape' }));
+    const g = $('globalstats');
+    if (g) g.innerHTML = '<h3>Community statistics</h3><p>Opted-in results from all groups. Shown once there are at least 10 games from 3 groups.</p>' +
+      (rows.map(r => `<p>${esc(r.dimension)} · ${esc(r.label)}: ${r.wins}/${r.total} killer wins (${Math.round(r.wins / r.total * 100)}%)</p>`).join('') || '<p>Not enough shared results yet.</p>');
+  } catch (e) { target.textContent = e.message; }
+}
+
+renderAuth();
+renderGroups();
+</script>
+</body>
+</html>
