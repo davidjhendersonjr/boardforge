@@ -70,12 +70,19 @@ a{color:#e7c491}
   <p class="status" id="authstatus"></p>
 </section>
 
+<section id="namesec" hidden>
+  <h2>Choose a username</h2>
+  <p>This is how other players will see you in your groups.</p>
+  <div class="row"><input id="username" maxlength="20" placeholder="3-20 letters, numbers or _" autocomplete="username"><button class="primary" id="saveName">Save username</button><button id="cancelName" hidden>Cancel</button></div>
+  <p class="status" id="namestatus"></p>
+</section>
+
 <section id="groupsec" hidden>
   <h2>Your group</h2>
   <p id="nogroups" hidden>You're not in a group yet. Create one below, or open an invite link from a friend.</p>
   <div id="haveGroups">
     <label>Playing with<select id="group"></select></label>
-    <div class="row"><button id="share">Share invite link</button><button id="logout">Sign out</button></div>
+    <div class="row"><button id="share">Share invite link</button><button id="changeName">Change username</button><button id="logout">Sign out</button></div>
     <h3>Members</h3>
     <ul class="members" id="members"></ul>
     <details id="admintools" hidden>
@@ -131,7 +138,7 @@ const cloud = supabase.createClient(BOARDFORGE_CONFIG.url, BOARDFORGE_CONFIG.key
 const INVITE_KEY = 'boardforge-pending-invite';
 const baseUrl = location.origin + location.pathname;
 
-let admin = false, user = null, groups = [], group = '', tab = 'setup', encounter = null, frame = null;
+let username = null, editingName = false, admin = false, user = null, groups = [], group = '', tab = 'setup', encounter = null, frame = null;
 
 // An invite link looks like .../boardforge/?invite=CODE. Hold the code until the visitor is signed in.
 const params = new URLSearchParams(location.search);
@@ -148,8 +155,10 @@ async function run(id, fn) { try { await fn(); } catch (e) { msg(id, e.message);
 // ---------- Account ----------
 function renderAuth() {
   $('signedout').hidden = !!user;
-  $('groupsec').hidden = !user;
-  $('who').innerHTML = user ? esc(user.email) + (admin ? '<span class="badge admin">ADMIN</span>' : '') : 'Not signed in';
+  $('namesec').hidden = !user || (!!username && !editingName);
+  $('groupsec').hidden = !user || !username || editingName;
+  $('cancelName').hidden = !username;
+  $('who').innerHTML = user ? esc(username || user.email) + (admin ? '<span class="badge admin">ADMIN</span>' : '') : 'Not signed in';
   $('admintools').hidden = !admin;
   if (!user && pendingInvite()) msg('authstatus', "You've been invited to a group. Sign in to join it.");
 }
@@ -170,8 +179,9 @@ cloud.auth.onAuthStateChange((event, session) => {
 });
 
 async function afterAuth() {
-  if (!user) { admin = false; groups = []; group = ''; renderAuth(); renderGroups(); refreshIfOpen(); return; }
+  if (!user) { username = null; editingName = false; admin = false; groups = []; group = ''; renderAuth(); renderGroups(); refreshIfOpen(); return; }
   admin = !!check(await cloud.rpc('is_admin'));
+  username = check(await cloud.from('profiles').select('username').maybeSingle())?.username || null;
   renderAuth();
   let joined = null;
   const code = pendingInvite();
@@ -182,6 +192,17 @@ async function afterAuth() {
   }
   await loadGroups(joined);
 }
+
+// ---------- Username ----------
+$('saveName').onclick = () => run('namestatus', async () => {
+  const name = $('username').value.trim();
+  if (!/^[A-Za-z0-9_]{3,20}$/.test(name)) return msg('namestatus', 'Use 3-20 letters, numbers or underscores.');
+  username = check(await cloud.rpc('set_username', { new_name: name }));
+  editingName = false; msg('namestatus', '');
+  renderAuth(); await loadRoster();
+});
+$('changeName').onclick = () => { editingName = true; $('username').value = username || ''; renderAuth(); };
+$('cancelName').onclick = () => { editingName = false; msg('namestatus', ''); renderAuth(); };
 
 // ---------- Groups ----------
 async function loadGroups(select) {
