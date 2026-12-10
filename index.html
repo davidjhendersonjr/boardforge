@@ -47,6 +47,12 @@ a{color:#e7c491}
 .brand h1{font-size:clamp(19px,4vw,32px);letter-spacing:.08em}
 .brand .eyebrow{font-size:10px;letter-spacing:1.2px}
 #who{font-size:14px;color:#aeb9c4;text-align:right}
+.badge{display:inline-block;margin-left:6px;padding:2px 7px;border-radius:6px;font-size:11px;font-weight:800;letter-spacing:1px;vertical-align:middle}
+.badge.admin{background:#dbb47d;color:#19140e}
+.badge.owner{border:1px solid #6b7785;color:#c9d2db}
+.members{list-style:none;padding:0;margin:8px 0}
+.members li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid #2b3540}
+.members button,.del{min-height:34px;padding:6px 10px;font-size:14px}
 @media(max-width:480px){header{align-items:flex-start;flex-wrap:wrap}.brand img{width:44px;height:44px}.grid{grid-template-columns:repeat(auto-fit,minmax(145px,1fr))}}
 </style>
 </head>
@@ -70,6 +76,14 @@ a{color:#e7c491}
   <div id="haveGroups">
     <label>Playing with<select id="group"></select></label>
     <div class="row"><button id="share">Share invite link</button><button id="logout">Sign out</button></div>
+    <h3>Members</h3>
+    <ul class="members" id="members"></ul>
+    <details id="admintools" hidden>
+      <summary>Admin tools</summary>
+      <label>Rename this group<div class="row"><input id="rename" maxlength="100"><button id="renameBtn">Rename</button></div></label>
+      <div class="row"><button id="resetInvite">Reset invite link</button></div>
+      <small>Resetting makes old invite links stop working. Current members stay in the group.</small>
+    </details>
   </div>
   <details id="more">
     <summary>Create or join a group</summary>
@@ -117,7 +131,7 @@ const cloud = supabase.createClient(BOARDFORGE_CONFIG.url, BOARDFORGE_CONFIG.key
 const INVITE_KEY = 'boardforge-pending-invite';
 const baseUrl = location.origin + location.pathname;
 
-let user = null, groups = [], group = '', tab = 'setup', encounter = null, frame = null;
+let admin = false, user = null, groups = [], group = '', tab = 'setup', encounter = null, frame = null;
 
 // An invite link looks like .../boardforge/?invite=CODE. Hold the code until the visitor is signed in.
 const params = new URLSearchParams(location.search);
@@ -135,7 +149,8 @@ async function run(id, fn) { try { await fn(); } catch (e) { msg(id, e.message);
 function renderAuth() {
   $('signedout').hidden = !!user;
   $('groupsec').hidden = !user;
-  $('who').textContent = user ? user.email : 'Not signed in';
+  $('who').innerHTML = user ? esc(user.email) + (admin ? '<span class="badge admin">ADMIN</span>' : '') : 'Not signed in';
+  $('admintools').hidden = !admin;
   if (!user && pendingInvite()) msg('authstatus', "You've been invited to a group. Sign in to join it.");
 }
 
@@ -155,7 +170,9 @@ cloud.auth.onAuthStateChange((event, session) => {
 });
 
 async function afterAuth() {
-  if (!user) { groups = []; group = ''; renderGroups(); refreshIfOpen(); return; }
+  if (!user) { admin = false; groups = []; group = ''; renderAuth(); renderGroups(); refreshIfOpen(); return; }
+  admin = !!check(await cloud.rpc('is_admin'));
+  renderAuth();
   let joined = null;
   const code = pendingInvite();
   if (code) {
@@ -181,10 +198,46 @@ function renderGroups() {
   $('more').open = none;
   $('group').replaceChildren(...groups.map(g => new Option(g.name, g.id)));
   $('group').value = group;
+  $('rename').value = groups.find(g => g.id === group)?.name || '';
   updateSaveState();
+  run('groupstatus', loadRoster);
 }
 
-$('group').onchange = () => { group = $('group').value; msg('groupstatus', ''); refreshIfOpen(); };
+async function loadRoster() {
+  if (!user || !group) { $('members').replaceChildren(); return; }
+  const rows = check(await cloud.rpc('group_roster', { gid: group }));
+  $('members').innerHTML = rows.map(r => `<li><span>${esc(r.display_name)}${r.is_me ? ' (you)' : ''}` +
+    (r.is_admin ? '<span class="badge admin">ADMIN</span>' : '') + (r.is_owner ? '<span class="badge owner">OWNER</span>' : '') + '</span>' +
+    (admin && !r.is_owner && !r.is_me ? `<button data-remove="${esc(r.user_id)}" data-name="${esc(r.display_name)}">Remove</button>` : '') + '</li>').join('');
+}
+
+$('members').onclick = e => {
+  const uid = e.target.dataset.remove;
+  if (!uid || !confirm(`Remove ${e.target.dataset.name} from this group?`)) return;
+  run('groupstatus', async () => {
+    check(await cloud.rpc('admin_remove_member', { gid: group, uid }));
+    msg('groupstatus', `${e.target.dataset.name} was removed.`);
+    await loadRoster();
+  });
+};
+
+$('renameBtn').onclick = () => run('groupstatus', async () => {
+  const name = $('rename').value.trim();
+  if (!name) return msg('groupstatus', 'Enter a group name.');
+  check(await cloud.rpc('admin_rename_group', { gid: group, new_name: name }));
+  await loadGroups(group);
+  msg('groupstatus', 'Group renamed.');
+});
+
+$('resetInvite').onclick = () => {
+  if (!confirm('Reset the invite link? Old links will stop working.')) return;
+  run('groupstatus', async () => {
+    check(await cloud.rpc('admin_reset_invite', { gid: group }));
+    msg('groupstatus', 'Invite link reset. Use Share invite link to send the new one.');
+  });
+};
+
+$('group').onchange = () => { group = $('group').value; msg('groupstatus', ''); renderGroups(); refreshIfOpen(); };
 
 $('create').onclick = () => run('groupstatus', async () => {
   const name = $('groupname').value.trim();
@@ -307,8 +360,8 @@ async function refresh() {
       <section id="globalstats"><h3>Community statistics</h3><p>Loading…</p></section>`;
 
     $('history').innerHTML = `<section><div class="scroll"><table>
-      <thead><tr><th>Date</th><th>Map · Killer</th><th>Winner</th><th>Minutes</th></tr></thead>
-      <tbody>${records.map(r => `<tr><td>${esc(new Date(r.created_at).toLocaleDateString())}</td><td>${esc([r.map, r.killer].filter(Boolean).join(' · '))}</td><td>${esc(r.winner)}</td><td>${esc(r.duration || '—')}</td></tr>`).join('')}</tbody>
+      <thead><tr><th>Date</th><th>Map · Killer</th><th>Winner</th><th>Minutes</th>${admin ? '<th></th>' : ''}</tr></thead>
+      <tbody>${records.map(r => `<tr><td>${esc(new Date(r.created_at).toLocaleDateString())}</td><td>${esc([r.map, r.killer].filter(Boolean).join(' · '))}</td><td>${esc(r.winner)}</td><td>${esc(r.duration || '—')}</td>${admin ? `<td><button class="del" data-del="${esc(r.id)}">Delete</button></td>` : ''}</tr>`).join('')}</tbody>
       </table></div>${n ? '' : '<p>No games saved for this group yet.</p>'}</section>`;
 
     const rows = check(await cloud.rpc('community_stats', { game_name: 'Terrorscape' }));
@@ -317,6 +370,12 @@ async function refresh() {
       (rows.map(r => `<p>${esc(r.dimension)} · ${esc(r.label)}: ${r.wins}/${r.total} killer wins (${Math.round(r.wins / r.total * 100)}%)</p>`).join('') || '<p>Not enough shared results yet.</p>');
   } catch (e) { target.textContent = e.message; }
 }
+
+$('history').onclick = e => {
+  const id = e.target.dataset.del;
+  if (!id || !confirm('Delete this game? This cannot be undone.')) return;
+  run('status', async () => { check(await cloud.from('matches').delete().eq('id', id)); await refresh(); });
+};
 
 renderAuth();
 renderGroups();
